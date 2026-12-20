@@ -1,129 +1,116 @@
 <div align="center">
-  <img src="assets/logo-rounded.png" alt="Mink logo" width="112" height="112">
+  <img src="assets/logo-rounded.png" alt="" width="80" height="80">
 
 # Mink
 
-**Your repository's command centre, in the terminal.**
+**A terminal command palette and task runner for your repository.**
 
-Find commands, fill in parameters, run pipelines, and manage local services from one palette.
+[![npm version](https://img.shields.io/npm/v/@yaroslavlky/mink?color=168799)](https://www.npmjs.com/package/@yaroslavlky/mink)
+[![CI](https://github.com/yaroslavlky/mink/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yaroslavlky/mink/actions/workflows/ci.yml)
+[![Node.js 24+](https://img.shields.io/badge/Node.js-24%2B-43853d)](https://nodejs.org/)
+[![MIT license](https://img.shields.io/badge/license-MIT-64748b)](LICENSE)
 
-[English](README.md) · [Русский](https://yaroslavlky.github.io/mink/ru/) · [Deutsch](https://yaroslavlky.github.io/mink/de/) · [Français](https://yaroslavlky.github.io/mink/fr/) · [中文](https://yaroslavlky.github.io/mink/zh/)
+[Quick start](#quick-start) · [Try the demo](#try-the-demo) · [Documentation](https://yaroslavlky.github.io/mink/) · [Contributing](CONTRIBUTING.md)
 
-<a href="https://yaroslavlky.github.io/mink/"><img src="https://raw.githubusercontent.com/yaroslavlky/mink/main/apps/docs/public/og.png" alt="Mink — terminal command palette" width="720"></a>
 </div>
 
-Mink is a terminal command centre for **Windows, Linux, and macOS** on **Node.js 24+**. It discovers the scripts and task files already in a repository, then gives them typed inputs, previews, execution plans, logs, and service controls. Windows uses Windows PowerShell and Job Objects for process ownership. Licensed under MIT.
+Mink finds the scripts, Make targets and Compose services in your project. Type a few letters to find a task, fill in its inputs and preview the command before running it. Run the same tasks in CI with the Mink CLI.
 
-## Install
+[![Mink demo showing nine commands and the person and excited inputs for the selected greeting](assets/demo.png)](examples/demo/mink.yml)
 
-Mink is published to npm and works with npm, pnpm, Bun, and Yarn. Install it globally with your preferred package manager:
+<div align="center">
+
+[English](README.md) · [Русский](README.ru.md) · [Deutsch](https://yaroslavlky.github.io/mink/de/) · [Français](https://yaroslavlky.github.io/mink/fr/) · [中文](https://yaroslavlky.github.io/mink/zh/)
+
+</div>
+
+## Quick start
+
+Install the [scoped npm package](https://www.npmjs.com/package/@yaroslavlky/mink) with **Node.js 24+** on macOS, Linux or Windows. Windows also needs Windows PowerShell.
 
 ```sh
 npm install --global @yaroslavlky/mink
-# pnpm add --global @yaroslavlky/mink
-# bun add --global @yaroslavlky/mink
-# yarn global add @yaroslavlky/mink
-
-mink doctor
-mink
 ```
 
-The command is always `mink`. The unscoped `mink` package belongs to another project.
-
-## Start in an existing repository
+In a project you trust, list the tasks Mink discovered and open the palette. You can start without a `mink.yml` file.
 
 ```sh
-cd your-repository
-mink init
+mink list
 mink
 ```
 
-`mink init` creates `mink.yml` without overwriting an existing configuration. Even without a file, Mink discovers scripts in the nearest `package.json`, npm/pnpm/yarn workspaces, `scripts/*.sh`, Makefiles, Taskfiles, and Compose files.
+Type to filter, then press <kbd>Enter</kbd> to configure the selected task. Use <kbd>Ctrl</kbd> + <kbd>O</kbd> for output and <kbd>Ctrl</kbd> + <kbd>S</kbd> for services.
 
-Use `mink init --interactive` to choose which discovered commands to save.
-Try a project template with `mink init --template node`, `python`, `rust`, `go`,
-`monorepo` or `compose-stack` in a directory without an existing configuration.
+Run `mink init` to save discovered commands to `mink.yml`. It leaves existing configurations intact. If a tool is missing, run `mink doctor` to check your environment.
 
-### Try a workflow
+The [quick start guide](https://yaroslavlky.github.io/mink/quickstart/) also covers pnpm, Bun, Yarn and interactive setup. For a new project, try `mink init --template node` in a directory without a configuration.
 
-From a checkout with the CLI installed, try the [demo](examples/demo/mink.yml).
-It only needs Node.js. The [store example](examples/clothing-store.mink.yml)
-shows a larger project with services and pipelines.
+## Try the demo
+
+The [demo project](examples/demo) uses only Node.js built-ins. With the CLI installed, start at the root of a Mink checkout.
 
 ```sh
 cd examples/demo
-mink list --no-discovery
-mink run verify --dry-run --json --no-discovery
+mink run greet --param person=Ada --no-discovery
+mink plan verify --no-discovery
 mink run verify --no-discovery
 ```
 
-Read the [0.9 upgrade notes and compatibility policy](apps/docs/content/compatibility.mdx).
-For a complete guide, visit [the documentation](https://yaroslavlky.github.io/mink/quickstart/).
+The first command prints `Hello, Ada.` The plan shows what will run without starting any tasks. Running `verify` starts `lint` and `test` in parallel, then runs `build` only if both pass. The `--no-discovery` flag limits the demo to the commands in [mink.yml](examples/demo/mink.yml).
 
-## Give this prompt to an agent
+To try service management, open `mink --no-discovery` in the same folder and select `develop`. Mink starts a local HTTP server on port `4317`, waits for its health check and sends a request. Open **Services** to stop the server.
+
+## Add a command to your project
+
+Save this as `mink.yml` in an empty directory, or add `greet` to an existing `commands` map.
+
+```yaml
+version: 1
+commands:
+  greet:
+    kind: command
+    name: Greet a teammate
+    exec: node
+    args: ['-e', "console.log('Hello, ' + process.env.PERSON + '!')"]
+    params:
+      person: { type: string, env: PERSON, default: team }
+```
+
+Run `mink run greet` for `Hello, team!` or `mink run greet --param person=Ada` for `Hello, Ada!`. The palette turns `person` into a form field. Using `exec` and `args` passes arguments directly to Node.js across platforms.
+
+## Explore Mink
+
+| Goal                                                          | Guide                                                        |
+| ------------------------------------------------------------- | ------------------------------------------------------------ |
+| Find scripts in packages, workspaces, Makefiles and Taskfiles | [Discovery](https://yaroslavlky.github.io/mink/discovery/)   |
+| Give tasks typed inputs, defaults and presets                 | [Parameters](https://yaroslavlky.github.io/mink/parameters/) |
+| Share prerequisites, set timeouts and retry failed steps      | [Pipelines](https://yaroslavlky.github.io/mink/pipelines/)   |
+| Check readiness, follow logs and restart processes            | [Services](https://yaroslavlky.github.io/mink/services/)     |
+| Run only affected workspaces and reuse cached results         | [Monorepos](https://yaroslavlky.github.io/mink/monorepos/)   |
+| Automate runs and consume JSON output                         | [CLI reference](https://yaroslavlky.github.io/mink/cli/)     |
+| Connect an MCP client and restrict what it can run            | [Agents and MCP](https://yaroslavlky.github.io/mink/agents/) |
+
+For a larger example, see the [store configuration](examples/clothing-store.mink.yml). The [configuration guide](https://yaroslavlky.github.io/mink/configuration/) and [JSON Schema](packages/core/schema/mink.schema.json) cover the available fields.
+
+<details>
+<summary>Copy a prompt for an agent to set up Mink in your repository</summary>
 
 ```text
 You are configuring [Mink](https://yaroslavlky.github.io/mink/), a terminal command centre for repository tasks and local services. Before editing, read the [configuration guide](https://yaroslavlky.github.io/mink/configuration/) and use the [Mink JSON Schema](https://github.com/yaroslavlky/mink/blob/main/packages/core/schema/mink.schema.json) as the source of truth.
 
-Explore this repository before changing anything. Identify its package manager, scripts, Makefile/Taskfile/Compose services, test and build commands, and local development workflow. Create or improve `mink.yml` with `version: 1` and a `commands` map. Give commands stable IDs and clear names. Prefer `kind: command` with direct `exec` and `args` for portable execution; use `command` only for trusted shell code. Model multi-step workflows as `kind: pipeline` with named `steps`, `uses`, dependencies, and bounded parallelism. Add typed parameters, defaults, presets, and HTTP/TCP/process readiness checks only where they reflect the repository's real workflow.
+Explore this repository before changing anything. Identify its package manager, scripts, Makefile/Taskfile/Compose services, test and build commands, and local development workflow. Create or improve `mink.yml` with `version: 1` and a `commands` map. Give commands stable IDs and clear names. Prefer `kind: command` with direct `exec` and `args` for portable execution. Use `command` only for trusted shell code. Model multi-step workflows as `kind: pipeline` with named `steps`, `uses`, dependencies, and bounded parallelism. Add typed parameters, defaults, presets, and HTTP/TCP/process readiness checks only where they reflect the repository's real workflow.
 
-Do not put secrets in `mink.yml`; reference them through secret parameters or environment variables. Do not replace an existing configuration blindly: preserve useful entries and explain any change. Validate with `mink check --no-discovery`, inspect at least one safe plan with `mink plan <command> --json`, and explain the resulting commands, parameters, and assumptions.
+Do not put secrets in `mink.yml`. Reference them through secret parameters or environment variables. Do not replace an existing configuration blindly. Preserve useful entries and explain any change. Validate with `mink check --no-discovery`, inspect at least one safe plan with `mink plan <command> --json`, and explain the resulting commands, parameters, and assumptions.
 ```
 
-## What it does
+</details>
 
-- A CLI with cached workflows, graph and environment inspection, and a per-project supervisor for detached services, logs, events, scaling, and run history.
-- A permission-aware stdio MCP server with redacted plans, bounded runs, resources, prompts, reports, and structured failure explanations.
-- Workspace dependency graphs, affected/filter selection, namespaced config composition, deep dry-runs, critical-chain analysis, signed remote-cache providers, and repository pruning.
-- Trusted plugin contracts, broad static task discovery, portable runners, typed configuration helpers, Git hooks, tool requirements, imports, and starter templates.
-- Non-interactive CI with JUnit, GitHub summaries and explicit OpenTelemetry export; experimental portable archives and a thin VS Code client.
+## Compatibility and privacy
 
-Mink performs no anonymous telemetry. Network activity only occurs for explicit configured features.
+Mink is preparing for 1.0. Projects use `version: 1` in `mink.yml`. The docs track `main`, which can include changes ahead of npm. See the [upgrade notes](https://yaroslavlky.github.io/mink/compatibility/) and [CLI changelog](packages/cli/CHANGELOG.md).
 
-- Fuzzy command search, favourites, history, typed forms, command previews, and foreground stdin.
-- YAML and JSON Schema validation before execution, with cycle and reference checks.
-- Typed `string`, `number`, `boolean`, `select`, `port`, `path`, and `secret` parameters, defaults, conditions, and presets.
-- Nested DAG pipelines with shared prerequisites, bounded concurrency, retries, timeouts, and failed-branch reruns.
-- Streamed stdout and stderr, cancellation, timeouts, JSONL logs with secret redaction, and POSIX process groups or Windows Job Objects.
-- Services with process/TCP/HTTP readiness, continuous health checks, bounded restarts, logs, stop/restart/kill, and health URLs.
-- Content-addressed local caching for commands that declare `sources`, with `mink why`, `mink cache`, and `--force`.
-- Profiles, layered env files, per-OS overrides, aliases, selectors, confirmations, matrices, hooks, conditions, locks, and passthrough arguments.
-- Graph, environment, formatting, linting, explanation, summary, fuzzy choice, shell completion, upgrade, and global-config commands with JSON output.
+Mink sends no usage telemetry by default. Review commands and plugins before running them, and keep credentials out of configuration files. Read the [security guide](https://yaroslavlky.github.io/mink/security/).
 
-## Example configuration
+## Contribute
 
-```yaml
-version: 1
-repository:
-  name: My project
-commands:
-  greet:
-    kind: command
-    name: Greet the team
-    exec: node
-    args: ['-e', "console.log('Hello, ' + process.env.PERSON)"]
-    params:
-      person: { type: string, env: PERSON, default: team }
-  check:
-    kind: pipeline
-    name: Check the project
-    max_parallel: 2
-    steps:
-      greeting: { uses: greet, with: { person: Mink } }
-```
-
-Use `exec` and `args` for portable commands: arguments are passed directly, without a shell. `command` remains available for trusted shell code and uses `/bin/sh` on Linux/macOS or Windows PowerShell on Windows.
-
-## Develop from a checkout
-
-```sh
-corepack enable
-corepack prepare pnpm@11.28.0 --activate
-pnpm install
-pnpm build:packages
-pnpm check
-pnpm test:pack
-pnpm docs:build
-```
-
-The [demo project](examples/demo/mink.yml) runs without external dependencies. The full release and trusted-publishing setup is in [docs/releasing.md](docs/releasing.md).
+[Report a bug or suggest a feature](https://github.com/yaroslavlky/mink/issues/new/choose) · [Build and test locally](CONTRIBUTING.md) · [Release process](docs/releasing.md) · [MIT license](LICENSE)

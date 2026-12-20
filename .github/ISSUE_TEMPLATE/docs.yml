@@ -1,0 +1,18 @@
+name: Documentation feedback
+description: Flag a missing step, a broken example or an unclear explanation.
+labels: [documentation]
+body:
+  - type: input
+    id: page
+    attributes:
+      label: Page, file or topic
+      description: Share a link or tell us what you searched for.
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: What should change?
+      description: If an example failed, include your Mink version and the error without credentials or private paths.
+    validations:
+      required: true
