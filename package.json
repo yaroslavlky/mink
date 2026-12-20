@@ -27,7 +27,7 @@
     "version:packages": "changeset version && pnpm install --lockfile-only",
     "release:pack": "node scripts/release.mjs pack",
     "release:publish": "node scripts/release.mjs publish",
-    "release:check": "node scripts/release.mjs check"
+    "release:check": "node scripts/release.mjs check && node --test scripts/github-release.test.mjs"
   },
   "devDependencies": {
     "typescript": "^5.9.3",

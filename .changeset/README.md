@@ -1,8 +1,8 @@
 # Releases
 
-Run `pnpm changeset` for user-facing changes. The three runtime packages have a
-fixed version group. The release workflow opens a version PR; merging it publishes
-verified tarballs to npm using OIDC and creates a GitHub release. Prereleases use
-the `next` dist-tag; normal releases use `latest`.
+Run `pnpm changeset` for user-facing changes. The four runtime packages share
+one version. The release workflow opens a version PR with changelogs. After
+the version PR merges and CI passes, separate jobs create the GitHub source
+release and publish the npm packages. Prereleases use the `next` dist-tag.
 
-One-time npm setup and recovery instructions: [docs/releasing.md](../docs/releasing.md).
+See [publishing and recovery](../docs/releasing.md) for setup and troubleshooting.
