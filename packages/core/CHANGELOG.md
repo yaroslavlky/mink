@@ -1,5 +1,12 @@
 # @yaroslavlky/mink-core
 
+## 0.9.3
+
+### Patch Changes
+
+- 1a786fe: Keep previews read-only for selectors, background tasks and cached outputs. Fix log following,
+  CLI JSON and MCP stdio interoperability. Add interactive initialization and YAML source locations.
+
 ## 0.9.2
 
 ## 0.9.0
