@@ -13,7 +13,7 @@ pnpm docs:build
 pnpm test:pack
 ```
 
-`check` runs ESLint, Prettier, TypeScript, and Vitest. Build packages first because package boundaries resolve through their built exports. Schema generation is deterministic and checked against the committed declaration. `test:pack` packs all three runtime packages, publishes them to a temporary local registry, globally installs the CLI with npm and pnpm into isolated prefixes, and tests the installed CLI and TUI.
+`check` runs ESLint, Prettier, TypeScript, and Vitest. Build packages first because package boundaries resolve through their built exports. Schema generation is deterministic and checked against the committed declaration. `test:pack` packs all four runtime packages, publishes them to a temporary local registry, globally installs the CLI with npm and pnpm into isolated prefixes, and tests the installed CLI and TUI.
 
 Core tests use real temporary projects and child processes. They cover preflight, shell quoting, discovery, dependency graphs, concurrency, service readiness, cancellation, process-group cleanup, state locking, and secret handling. CLI tests invoke the built entrypoint. Ink tests send keyboard input through the test renderer. No database, Docker engine, or third-party service is needed.
 

@@ -40,6 +40,24 @@ mink
 
 `mink init` creates `mink.yml` without overwriting an existing configuration. Even without a file, Mink discovers scripts in the nearest `package.json`, npm/pnpm/yarn workspaces, `scripts/*.sh`, Makefiles, Taskfiles, and Compose files.
 
+Use `mink init --interactive` to choose which discovered commands to save.
+Try a project template with `mink init --template node`, `python`, `rust`, `go`,
+`monorepo` or `compose-stack` in a directory without an existing configuration.
+
+### Try a workflow
+
+From a checkout with the CLI installed, try the [demo](examples/demo/mink.yml).
+It only needs Node.js. The [store example](examples/clothing-store.mink.yml)
+shows a larger project with services and pipelines.
+
+```sh
+cd examples/demo
+mink list --no-discovery
+mink run verify --dry-run --json --no-discovery
+mink run verify --no-discovery
+```
+
+Read the [0.9 upgrade notes and compatibility policy](apps/docs/content/compatibility.mdx).
 For a complete guide, visit [the documentation](https://yaroslavlky.github.io/mink/quickstart/).
 
 ## Give this prompt to an agent
@@ -58,7 +76,7 @@ Do not put secrets in `mink.yml`; reference them through secret parameters or en
 - A permission-aware stdio MCP server with redacted plans, bounded runs, resources, prompts, reports, and structured failure explanations.
 - Workspace dependency graphs, affected/filter selection, namespaced config composition, deep dry-runs, critical-chain analysis, signed remote-cache providers, and repository pruning.
 - Trusted plugin contracts, broad static task discovery, portable runners, typed configuration helpers, Git hooks, tool requirements, imports, and starter templates.
-- Non-interactive CI with JUnit, GitHub summaries and explicit OpenTelemetry export; standalone-binary packaging and a thin VS Code client.
+- Non-interactive CI with JUnit, GitHub summaries and explicit OpenTelemetry export; experimental portable archives and a thin VS Code client.
 
 Mink performs no anonymous telemetry. Network activity only occurs for explicit configured features.
 

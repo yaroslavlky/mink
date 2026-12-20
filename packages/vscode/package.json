@@ -4,7 +4,7 @@
   "version": "0.9.1",
   "private": true,
   "type": "module",
-  "main": "./dist/index.js",
+  "main": "./dist/index.cjs",
   "engines": {
     "vscode": "^1.100.0",
     "node": ">=24"

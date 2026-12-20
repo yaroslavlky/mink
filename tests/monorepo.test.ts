@@ -1,8 +1,11 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { expect, it } from 'vitest';
 import { access, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import {
   analyzePlan,
+  affectedPackages,
   createMink,
   pruneWorkspace,
   workspaceGraph,
@@ -80,4 +83,39 @@ it('analyzes critical chains and prunes a package with workspace dependencies', 
   await expect(access(join(dir, 'pruned/packages/a/package.json'))).resolves.toBeUndefined();
   expect(JSON.parse(await readFile(join(dir, 'pruned/.mink-prune.json'), 'utf8')).target).toBe('b');
   await mink.dispose();
+});
+
+it('includes dependents of changed packages unless --only is set', async () => {
+  const root = await directory();
+  const git = (...args: string[]) => promisify(execFile)('git', args, { cwd: root });
+  await git('init', '--quiet');
+  await writeFile(join(root, 'package.json'), JSON.stringify({ workspaces: ['packages/*'] }));
+  for (const name of ['app', 'lib', 'other']) {
+    const dir = join(root, 'packages', name);
+    await mkdir(dir, { recursive: true });
+    await writeFile(
+      join(dir, 'package.json'),
+      JSON.stringify({ name, dependencies: name === 'app' ? { lib: '*' } : {} }),
+    );
+  }
+  const commit = async () => {
+    await git('add', '.');
+    await git(
+      '-c',
+      'user.name=Mink Tests',
+      '-c',
+      'user.email=test@example.invalid',
+      '-c',
+      'commit.gpgsign=false',
+      'commit',
+      '--quiet',
+      '-m',
+      'test',
+    );
+  };
+  await commit();
+  await writeFile(join(root, 'packages', 'lib', 'source.txt'), 'change');
+  await commit();
+  expect(await affectedPackages(root)).toEqual(['app', 'lib']);
+  expect(await affectedPackages(root, 'HEAD~1', true)).toEqual(['lib']);
 });

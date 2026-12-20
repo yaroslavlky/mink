@@ -39,3 +39,19 @@ it('recovers malformed preset records while preserving valid local data', async 
   expect((await store.read()).presets).toEqual({ a: { good: { x: 1 } } });
   expect((await store.read()).favorites).toEqual(['a']);
 });
+
+it('saves only selected discovered commands and never overwrites an existing file', async () => {
+  const dir = await directory();
+  await writeFile(
+    join(dir, 'package.json'),
+    JSON.stringify({ scripts: { test: 'echo test', build: 'echo build' } }),
+  );
+  const { initConfig } = await import('../packages/core/src/index.js');
+  const file = await initConfig('mink.yml', dir, async (ids) =>
+    ids.filter((id) => id.endsWith('test')),
+  );
+  await expect(initConfig('mink.yml', dir)).rejects.toThrow(/already exists/);
+  expect(Object.keys((await loadConfig(file, dir, false)).config.commands)).toEqual([
+    expect.stringMatching(/test$/),
+  ]);
+});

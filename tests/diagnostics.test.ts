@@ -132,3 +132,15 @@ it('passes empty arguments, quotes and shell metacharacters literally through ex
   ).toBe('succeeded');
   expect(JSON.parse(output)).toEqual(payloads);
 });
+
+it('points to invalid fields in the included YAML file', async () => {
+  const dir = await directory();
+  await writeFile(join(dir, 'mink.yml'), 'version: 1\nincludes: [tasks.yml]\ncommands: {}\n');
+  await writeFile(
+    join(dir, 'tasks.yml'),
+    'version: 1\ncommands:\n  build:\n    kind: command\n    name: Build\n    exec: node\n    typo: true\n',
+  );
+  await expect(loadConfig(undefined, dir, false)).rejects.toThrow(
+    /tasks\.yml:7:\d+ \/commands\/build\/typo/,
+  );
+});

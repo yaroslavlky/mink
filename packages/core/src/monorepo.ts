@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { cp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { promisify } from 'node:util';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { glob } from 'tinyglobby';
 import type { ExecutionPlan } from './commands/plan.js';
 
@@ -73,7 +73,11 @@ export async function workspaceGraph(directory: string): Promise<WorkspacePackag
     .sort((left, right) => left.name.localeCompare(right.name));
 }
 
-export async function affectedPackages(directory: string, since = 'HEAD~1'): Promise<string[]> {
+export async function affectedPackages(
+  directory: string,
+  since = 'HEAD~1',
+  only = false,
+): Promise<string[]> {
   const graph = await workspaceGraph(directory);
   const { stdout } = await execute('git', ['diff', '--name-only', `${since}...HEAD`], {
     cwd: directory,
@@ -84,14 +88,11 @@ export async function affectedPackages(directory: string, since = 'HEAD~1'): Pro
       .filter((item) =>
         stdout
           .split(/\r?\n/)
-          .some(
-            (file) =>
-              file === item.relativeDirectory || file.startsWith(`${item.relativeDirectory}/`),
-          ),
+          .some((file) => file.startsWith(`${item.relativeDirectory.split(sep).join('/')}/`)),
       )
       .map((item) => item.name),
   );
-  let expanded = true;
+  let expanded = !only;
   while (expanded) {
     expanded = false;
     for (const item of graph)

@@ -196,7 +196,7 @@ export async function createMink(options: MinkOptions = {}): Promise<Mink> {
         for (const step of Object.values(node.steps)) collect(step.plan);
       };
       collect(plan);
-      return Promise.all(leaves.map((leaf) => cache.lookup(leaf)));
+      return Promise.all(leaves.map((leaf) => cache.status(leaf)));
     },
     environment(id, values = {}) {
       const plan = makePlan(id, values);

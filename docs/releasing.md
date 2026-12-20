@@ -1,9 +1,10 @@
 # Publishing Mink
 
-Mink publishes three public packages from this repository:
+Mink publishes four public packages from this repository:
 
 - `@yaroslavlky/mink-core`
 - `@yaroslavlky/mink-tui`
+- `@yaroslavlky/mink-mcp`
 - `@yaroslavlky/mink`, which installs the `mink` command
 
 The npm name `mink` belongs to a different project. The scope above follows the
@@ -28,7 +29,7 @@ publication. npm and pnpm consume the same npm registry publication.
    pnpm release:pack
    ```
 
-   Publish the tarballs in `work/release/` in dependency order: core, TUI, CLI.
+   Publish the tarballs in `work/release/` in dependency order: core, TUI, MCP, CLI.
    Use `npm publish <tarball> --access public` from an npm session with publishing
    permission and the account's required authentication. Do not publish directly
    from workspace folders: `pnpm pack` resolves `workspace:` and `catalog:` ranges.
@@ -43,11 +44,11 @@ Publication to the public registry is not performed by local tests.
 
 ## Normal release
 
-Run `pnpm changeset` with a user-facing change. Changesets keeps all three runtime
+Run `pnpm changeset` with a user-facing change. Changesets keeps all four runtime
 packages in one fixed version group and updates their changelogs. Pushes to `main`
 run the full reusable CI matrix, then open or update a version PR. Merging the
 version PR runs CI again, builds and inspects the tarballs, publishes core → TUI →
-CLI, and creates a GitHub release. Documentation and the workspace root stay private.
+MCP → CLI, and creates a GitHub release. Documentation and the workspace root stay private.
 
 Prerelease versions use npm's `next` dist-tag. Normal versions use `latest`.
 Use Changesets prerelease mode (`pnpm changeset pre enter next`) when preparing a
@@ -59,10 +60,42 @@ tarball integrity to be reused. A mismatching published version requires a new
 version; the script will never overwrite or unpublish it. A missing GitHub release
 can be created by rerunning after all npm packages are available.
 
+## Recovering from a partial release
+
+If npm returns `E404` on a publish PUT, check that the named package exists and
+the maintainer has publishing rights. Verify the trusted publisher on that exact
+package, including the GitHub environment `npm`. Each of the four packages has
+its own settings. The error alone does not distinguish an absent package from
+a permissions problem. Check `npm view @yaroslavlky/mink-mcp dist-tags` and
+the corresponding versions for core, TUI and CLI. Never rebuild a changed
+package under a version that has already been published.
+
+`pnpm release:check` verifies that the Changesets group matches the release
+script. After publishing, the script installs the exact CLI from public npm in
+a temporary project, checks all four installed versions and runs `--version`
+and `check --json`. Only a successful verification produces the release result
+consumed by GitHub Actions.
+
+## Portable builds
+
+Run **Portable archives** on the release tag. The read-only workflow packages
+the current workspace tarballs with Node 24, unpacks each archive and checks
+the launcher. Linux and macOS support x64 and arm64. Windows targets x64.
+The `portable-release` artifact includes all five archives, `SHA256SUMS` and
+generated Homebrew, Scoop and WinGet manifests. Verify the tag and checksums
+before attaching the archives to the matching GitHub release. Submit manifests
+only once their download URLs are live. These steps are separate from npm
+publication and the archives are unsigned.
+
+For local builds run `pnpm build:packages` followed by `node scripts/portable.mjs`.
+The script needs npm access, the Node license on GitHub and system tar. Windows
+also needs the .NET Framework compiler. With all five archives in `work/portable`,
+run `node scripts/portable-manifests.mjs` to generate the manifests and digests.
+
 ## Installation verification
 
 `pnpm test:pack` starts a temporary authenticated Verdaccio registry, publishes the
-three tarballs there, then installs them **globally** using both npm and pnpm into
+four tarballs there, then installs them **globally** using both npm and pnpm into
 isolated prefixes. It checks the generated executable, version, portable arguments,
 doctor, plan JSON, type declarations, and rendering with the installed React/Ink.
 Internal packages resolve through the registry; there are no workspace overrides.

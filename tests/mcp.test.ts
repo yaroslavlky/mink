@@ -1,3 +1,7 @@
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { fileURLToPath } from 'node:url';
+import { readFile } from 'node:fs/promises';
 import { expect, it } from 'vitest';
 import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -58,4 +62,40 @@ it('publishes graph and history resources plus the repair prompt', async () => {
   const prompts = await server.handle({ jsonrpc: '2.0', id: 2, method: 'prompts/list' });
   expect(JSON.stringify(prompts)).toContain('fix-failed-step');
   await mink.dispose();
+});
+
+it('negotiates MCP and invokes tools through the built CLI over stdio', async () => {
+  const dir = await directory();
+  await writeFile(
+    join(dir, 'mink.yml'),
+    JSON.stringify({ version: 1, commands: { check: command('') } }),
+  );
+  const cli = fileURLToPath(new URL('../packages/cli/dist/index.js', import.meta.url));
+  const manifest = JSON.parse(
+    await readFile(new URL('../packages/mcp/package.json', import.meta.url), 'utf8'),
+  );
+  const client = new Client({ name: 'mink-tests', version: '1.0.0' });
+  const transport = new StdioClientTransport({
+    command: process.execPath,
+    args: [cli, 'mcp', '--read-only'],
+    cwd: dir,
+  });
+  try {
+    await client.connect(transport);
+    expect(client.getServerVersion()).toEqual({ name: 'mink', version: manifest.version });
+    await client.ping();
+    expect((await client.listTools()).tools.map((t) => t.name)).toContain('plan');
+    expect((await client.listPrompts()).prompts[0].name).toBe('fix-failed-step');
+    expect(JSON.stringify((await client.readResource({ uri: 'mink://graph' })).contents)).toContain(
+      'check',
+    );
+    expect(
+      (await client.callTool({ name: 'plan', arguments: { id: 'check' } })).isError,
+    ).toBeFalsy();
+    const denied = await client.callTool({ name: 'run', arguments: { id: 'check' } });
+    expect(denied.isError).toBe(true);
+    expect(JSON.stringify(denied.content)).toContain('READ_ONLY');
+  } finally {
+    await client.close();
+  }
 });

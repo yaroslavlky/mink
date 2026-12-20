@@ -1,0 +1,36 @@
+class Mink < Formula
+  desc "Repository control center"
+  homepage "https://github.com/yaroslavlky/mink"
+  version "@VERSION@"
+  license "MIT"
+
+  on_macos do
+    on_arm do
+      url "@URL@/mink-darwin-arm64.tar.gz"
+      sha256 "@darwin-arm64@"
+    end
+    on_intel do
+      url "@URL@/mink-darwin-x64.tar.gz"
+      sha256 "@darwin-x64@"
+    end
+  end
+  on_linux do
+    on_arm do
+      url "@URL@/mink-linux-arm64.tar.gz"
+      sha256 "@linux-arm64@"
+    end
+    on_intel do
+      url "@URL@/mink-linux-x64.tar.gz"
+      sha256 "@linux-x64@"
+    end
+  end
+
+  def install
+    libexec.install Dir["*"]
+    bin.write_exec_script libexec/"mink"
+  end
+
+  test do
+    assert_match version.to_s, shell_output("#{bin}/mink --version")
+  end
+end

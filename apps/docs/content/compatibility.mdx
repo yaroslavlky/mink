@@ -14,4 +14,16 @@ Mink has no telemetry by default: it does not collect, retain, or send anonymous
 
 ## Distribution
 
-Release automation can build Node SEA executables. Homebrew, Scoop, and winget manifests live in `packaging/`; release jobs replace checksum placeholders with signed artifact hashes. The VS Code extension is a thin supervisor/CLI client for command trees, execution, service status, and logs.
+The supported installation channel is npm. Experimental portable archives bundle a Node runtime. The portable workflow checks extracted launchers and generates SHA-256 manifests for Homebrew, Scoop and WinGet. These channels require separate publication. The VS Code client remains experimental.
+
+## Upgrading from 0.9
+
+Keep `version: 1` and the existing state directory. No conversion of settings, favourites or presets is required. Stop background services with `mink stop --all` and restart any old supervisor process before using cursor-based log following. Then run `mink doctor`, `mink check --no-discovery` and `mink run <id> --dry-run --json` in a configured project.
+
+- `list --json` keeps the 0.9 array for existing consumers. `doctor`, `plan`, `check`, `run` and `ci run` return objects with `formatVersion: 1`. Validate them with `mink schema output` followed by `list`, `doctor`, `plan`, `check`, `run` or `ci`. Unsupported schema names return an error.
+- A single preview returns `plan` and `cache`. Multiple matches return `previews` or, during execution, `results`. Previewing a selector or passing `-D` cannot start a service or restore cached outputs.
+- `ci run --json` sends task output to stderr. Read the result from stdout. `logs`, `events` and `watch` use JSON Lines for streams. Log cursors are local to a supervisor session and its 5,000-event buffer.
+- A single task propagates its exit code. Preflight errors and failed selections return 1, timeouts return 124, and foreground interrupts return 130 or 143 for SIGINT or SIGTERM. With `--json`, preflight errors go to stderr as an object containing `error.code` and `error.message`. Check the exit code before parsing stdout.
+- MCP clients should use the standard newline-delimited stdio transport. The server reports its installed package version. Start with `mink mcp --read-only` to verify connectivity.
+
+The planned 1.x compatibility surface covers configuration version 1, documented CLI flags and exit codes, versioned JSON fields and the core `createMink` interface. Treat plugin hooks, internal supervisor messages and on-disk cache records as experimental.
