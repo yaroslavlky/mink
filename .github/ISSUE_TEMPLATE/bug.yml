@@ -1,0 +1,34 @@
+name: Bug report
+description: Help us reproduce a problem in Mink.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: This report is public. Remove secrets and private paths from all examples and logs.
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include the exact command or key sequence and the smallest project that reproduces the problem.
+    validations:
+      required: true
+  - type: textarea
+    id: behavior
+    attributes:
+      label: Expected and actual behavior
+      description: What did you expect? What happened instead? Include any relevant error message.
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Mink, Node.js, OS and terminal
+      description: Run `mink --version` and `node --version`. Include your OS, shell and terminal.
+    validations:
+      required: true
+  - type: textarea
+    id: configuration
+    attributes:
+      label: Minimal mink.yml
+      description: If you use automatic discovery, describe the source file in the reproduction steps instead.
+      render: yaml
