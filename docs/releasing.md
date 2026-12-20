@@ -46,19 +46,40 @@ Publication to the public registry is not performed by local tests.
 
 Run `pnpm changeset` with a user-facing change. Changesets keeps all four runtime
 packages in one fixed version group and updates their changelogs. Pushes to `main`
-run the full reusable CI matrix, then open or update a version PR. Merging the
-version PR runs CI again, builds and inspects the tarballs, publishes core → TUI →
-MCP → CLI, and creates a GitHub release. Documentation and the workspace root stay private.
+run the full reusable CI matrix. Pending changesets open or update a version PR.
+After a version PR merges and CI passes, two jobs run independently.
+
+- `github-release` publishes a source release using the version in
+  `packages/cli/package.json`. It needs only the repository token with
+  `contents: write`. A delayed or failed npm upload does not block this job.
+- `release` builds and inspects the tarballs, then publishes core → TUI → MCP →
+  CLI through the `npm` environment. Check this job for npm availability.
+
+## GitHub Releases
+
+Each verified push at the tip of `main` checks whether the current version
+already has a release. If it is missing, the job targets the first-parent
+commit that last changed the CLI version, even if a later documentation change
+triggered the run. The release includes the matching CLI changelog section
+and GitHub-generated notes. Stable versions become **Latest**. Versions such as
+`1.0.0-rc.1` are marked as prereleases and leave **Latest** unchanged.
+
+The job leaves existing releases intact and refuses a conflicting tag. After
+fixing an error, run **Release packages** on `main` to recover the current
+version. Earlier versions are not backfilled. A push without a version bump
+does not create another release. Manual runs on other branches skip publication.
+
+## npm publication
 
 Prerelease versions use npm's `next` dist-tag. Normal versions use `latest`.
 Use Changesets prerelease mode (`pnpm changeset pre enter next`) when preparing a
 prerelease train; leave it with `pnpm changeset pre exit` when appropriate.
 
-Releases use a non-cancelling concurrency group. On a partial publication failure,
-rerun the same workflow from the same commit. Existing versions must have matching
+The two jobs use separate concurrency groups. On a partial publication failure,
+rerun the workflow on the current `main` branch. Both jobs skip superseded commits.
+Existing versions must have matching
 tarball integrity to be reused. A mismatching published version requires a new
-version; the script will never overwrite or unpublish it. A missing GitHub release
-can be created by rerunning after all npm packages are available.
+version; the script will never overwrite or unpublish it.
 
 ## Recovering from a partial release
 
@@ -74,7 +95,7 @@ package under a version that has already been published.
 script. After publishing, the script installs the exact CLI from public npm in
 a temporary project, checks all four installed versions and runs `--version`
 and `check --json`. Only a successful verification produces the release result
-consumed by GitHub Actions.
+included in the `npm-packages` artifact.
 
 ## Portable builds
 

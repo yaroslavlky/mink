@@ -8,16 +8,38 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: npm-release
-  cancel-in-progress: false
-
 jobs:
   verify:
     uses: ./.github/workflows/ci.yml
 
+  github-release:
+    needs: verify
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    concurrency:
+      group: mink-github-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Publish the verified source release
+        uses: actions/github-script@v8
+        with:
+          script: |
+            const { publishGitHubRelease } = require('./scripts/github-release.mjs');
+            await publishGitHubRelease(github.rest.repos, context);
+
   release:
     needs: verify
+    if: github.ref == 'refs/heads/main'
+    concurrency:
+      group: npm-release
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: npm
@@ -36,7 +58,18 @@ jobs:
           cache: pnpm
           registry-url: https://registry.npmjs.org
       - run: pnpm install --frozen-lockfile
+      - name: Check that main still points at this run
+        id: head
+        shell: bash
+        run: |
+          head=$(git ls-remote --exit-code origin refs/heads/main | cut -f1)
+          if [[ "$head" == "$GITHUB_SHA" ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "Skipping superseded run for $GITHUB_SHA"
+          fi
       - name: Open or update the release PR
+        if: steps.head.outputs.current == 'true'
         id: changesets
         uses: changesets/action@v1
         with:
@@ -50,29 +83,6 @@ jobs:
       - name: Publish verified tarballs using npm OIDC
         if: steps.changesets.outputs.hasChangesets == 'false'
         run: pnpm release:publish
-      - name: Create the GitHub release
-        if: steps.changesets.outputs.hasChangesets == 'false'
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const fs = require('node:fs');
-            const result = JSON.parse(fs.readFileSync('work/release/result.json', 'utf8'));
-            const tag = `v${result.version}`;
-            try {
-              await github.rest.repos.getReleaseByTag({ ...context.repo, tag });
-              return;
-            } catch (error) {
-              if (error.status !== 404) throw error;
-            }
-            await github.rest.repos.createRelease({
-              ...context.repo,
-              tag_name: tag,
-              target_commitish: context.sha,
-              name: `Mink ${result.version}`,
-              prerelease: result.version.includes('-'),
-              generate_release_notes: true,
-              body: result.packages.map(pkg => `- ${pkg.name}@${pkg.version}`).join('\n')
-            });
       - uses: actions/upload-artifact@v4
         if: steps.changesets.outputs.hasChangesets == 'false'
         with:
