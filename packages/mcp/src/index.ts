@@ -1,3 +1,4 @@
+import manifest from '../package.json' with { type: 'json' };
 import { readFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import {
@@ -93,7 +94,7 @@ export class MinkMcpServer {
       return {
         protocolVersion: '2025-06-18',
         capabilities: { tools: {}, resources: {}, prompts: {} },
-        serverInfo: { name: 'mink', version: '1.0.0' },
+        serverInfo: { name: 'mink', version: manifest.version },
       };
     if (request.method === 'ping') return {};
     if (request.method === 'tools/list') return { tools };
@@ -165,7 +166,14 @@ export class MinkMcpServer {
       const detail = error instanceof Error ? error : new Error(String(error));
       return {
         content: [
-          { type: 'text', text: JSON.stringify({ code: 'MINK_ERROR', message: detail.message }) },
+          {
+            type: 'text',
+            text: JSON.stringify({
+              code:
+                'code' in detail && typeof detail.code === 'string' ? detail.code : 'MINK_ERROR',
+              message: detail.message,
+            }),
+          },
         ],
         isError: true,
       };
@@ -194,12 +202,12 @@ export class MinkMcpServer {
       throw structured('APPROVAL_REQUIRED', 'This action requires approval');
     if (this.runs >= (this.options.maxRuns ?? 20))
       throw structured('RUN_LIMIT', 'MCP run limit reached');
+    const secrets = planSecrets(this.mink.plan(id, values));
     this.runs++;
     const runId = `${Date.now()}-${this.runs}`;
     const controller = new AbortController();
     this.controllers.set(runId, controller);
     this.logs.set(runId, []);
-    const secrets = planSecrets(this.mink.plan(id, values));
     const timeout = this.options.timeoutMs
       ? setTimeout(() => controller.abort(), this.options.timeoutMs)
       : undefined;
@@ -218,6 +226,9 @@ export class MinkMcpServer {
       if (timeout) clearTimeout(timeout);
       this.controllers.delete(runId);
     }
+  }
+  abortAll(): void {
+    for (const controller of this.controllers.values()) controller.abort();
   }
   private cancel(runId: string, approved: boolean): { cancelled: boolean } {
     if (this.options.readOnly) throw structured('READ_ONLY', 'The MCP server is read-only');
@@ -282,37 +293,52 @@ function structured(code: string, message: string): Error {
 }
 
 export async function runMcpServer(options: McpOptions = {}): Promise<void> {
+  // Keep the SDK off the ordinary CLI startup path.
+  const [{ Server }, { StdioServerTransport }, types] = await Promise.all([
+    import('@modelcontextprotocol/sdk/server/index.js'),
+    import('@modelcontextprotocol/sdk/server/stdio.js'),
+    import('@modelcontextprotocol/sdk/types.js'),
+  ]);
   const mink = await createMink({ cwd: options.cwd, configFile: options.configFile });
-  const server = new MinkMcpServer(mink, options);
-  let buffer = Buffer.alloc(0);
-  process.stdin.on('data', (chunk: Buffer) => {
-    buffer = Buffer.concat([buffer, chunk]);
-    void consume();
+  const handler = new MinkMcpServer(mink, options);
+  const server = new Server(
+    { name: 'mink', version: manifest.version },
+    {
+      capabilities: { tools: {}, resources: {}, prompts: {} },
+    },
+  );
+  const dispatch = async (request: Omit<Request, 'jsonrpc'>) =>
+    (await handler.handle({ jsonrpc: '2.0', ...request })) as Record<string, unknown>;
+  server.setRequestHandler(types.ListToolsRequestSchema, () => dispatch({ method: 'tools/list' }));
+  server.setRequestHandler(types.CallToolRequestSchema, ({ method, params }) =>
+    dispatch({ method, params }),
+  );
+  server.setRequestHandler(types.ListResourcesRequestSchema, () =>
+    dispatch({ method: 'resources/list' }),
+  );
+  server.setRequestHandler(types.ReadResourceRequestSchema, ({ method, params }) =>
+    dispatch({ method, params }),
+  );
+  server.setRequestHandler(types.ListPromptsRequestSchema, () =>
+    dispatch({ method: 'prompts/list' }),
+  );
+  server.setRequestHandler(types.GetPromptRequestSchema, ({ method, params }) =>
+    dispatch({ method, params }),
+  );
+  const transport = new StdioServerTransport();
+  let finish!: () => void;
+  const closed = new Promise<void>((resolve) => {
+    finish = resolve;
   });
-  const consume = async (): Promise<void> => {
-    for (;;) {
-      const header = buffer.indexOf('\r\n\r\n');
-      if (header < 0) return;
-      const match = /Content-Length: (\d+)/i.exec(buffer.subarray(0, header).toString());
-      if (!match) throw new Error('Missing Content-Length');
-      const length = Number(match[1]);
-      if (buffer.length < header + 4 + length) return;
-      const body = buffer.subarray(header + 4, header + 4 + length).toString();
-      buffer = buffer.subarray(header + 4 + length);
-      const request = JSON.parse(body) as Request;
-      if (request.id === undefined) continue;
-      try {
-        send({ jsonrpc: '2.0', id: request.id, result: await server.handle(request) });
-      } catch (error) {
-        const detail = error instanceof Error ? error : new Error(String(error));
-        send({ jsonrpc: '2.0', id: request.id, error: { code: -32603, message: detail.message } });
-      }
-    }
-  };
-  await new Promise<void>((resolve) => process.stdin.once('end', resolve));
-  await mink.dispose();
-}
-function send(value: unknown): void {
-  const body = JSON.stringify(value);
-  process.stdout.write(`Content-Length: ${Buffer.byteLength(body)}\r\n\r\n${body}`);
+  server.onclose = finish;
+  process.stdin.once('end', finish);
+  try {
+    await server.connect(transport);
+    await closed;
+  } finally {
+    process.stdin.off('end', finish);
+    handler.abortAll();
+    await server.close();
+    await mink.dispose();
+  }
 }

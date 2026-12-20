@@ -1,5 +1,6 @@
 #!/usr/bin/env node
-import { defineCommand, defineCittyPlugin, runMain, type ArgsDef } from 'citty';
+import { defineCommand, defineCittyPlugin, runCommand, runMain, type ArgsDef } from 'citty';
+import { outputSchema } from './output-schema.js';
 import { parseArgs } from 'node:util';
 import { createInterface } from 'node:readline/promises';
 import { spawn } from 'node:child_process';
@@ -7,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import manifest from '../package.json' with { type: 'json' };
-import { runMcpServer } from '@yaroslavlky/mink-mcp';
+
 import {
   createMink,
   describePlan,
@@ -234,12 +235,32 @@ async function confirmPlan(plan: ExecutionPlan, approved?: boolean): Promise<voi
   if (!messages.length || approved) return;
   if (!process.stdin.isTTY || !process.stdout.isTTY)
     throw new Error('Confirmation required; rerun with --yes in non-interactive mode');
-  const prompt = createInterface({ input: process.stdin, output: process.stdout });
+  const prompt = createInterface({ input: process.stdin, output: process.stderr });
   try {
     for (const message of [...new Set(messages)]) {
       const answer = await prompt.question(`${message} [y/N] `);
       if (!/^y(?:es)?$/i.test(answer.trim())) throw new Error('Command cancelled');
     }
+  } finally {
+    prompt.close();
+  }
+}
+async function chooseCommands(ids: string[]): Promise<string[]> {
+  if (!ids.length) throw new Error('No commands discovered. Try mink init --template node');
+  if (!process.stdin.isTTY || !process.stderr.isTTY)
+    throw new Error('--interactive requires a terminal');
+  const prompt = createInterface({ input: process.stdin, output: process.stderr });
+  try {
+    ids.forEach((id, index) => process.stderr.write(`${index + 1}. ${id}\n`));
+    const choice = (
+      await prompt.question('Commands to save (comma-separated numbers, Enter for all): ')
+    ).trim();
+    if (!choice) return ids;
+    return choice.split(',').map((value) => {
+      const index = Number(value.trim()) - 1;
+      if (!Number.isInteger(index) || !ids[index]) throw new Error('Invalid command number');
+      return ids[index];
+    });
   } finally {
     prompt.close();
   }
@@ -355,7 +376,7 @@ const commands = {
       const report = await doctor({ configFile: args.config, discover: args.discovery });
       console.log(
         args.json
-          ? JSON.stringify(report, null, 2)
+          ? JSON.stringify({ formatVersion: 1, ...report }, null, 2)
           : report.checks
               .map(
                 (check) =>
@@ -425,7 +446,7 @@ const commands = {
         type: 'boolean',
         description: 'Print a structured failure suitable for an agent',
       },
-      json: { type: 'boolean', description: 'JSON output with --dry-run' },
+      json: { type: 'boolean', description: 'Print the result or execution preview as JSON' },
       'secret-env': {
         type: 'string',
         description: 'Read secret parameter from an environment variable',
@@ -440,7 +461,9 @@ const commands = {
           const graph = await workspaceGraph(m.directory);
           let packages = graph;
           if (args.affected) {
-            const affected = new Set(await affectedPackages(m.directory, args.since ?? 'HEAD~1'));
+            const affected = new Set(
+              await affectedPackages(m.directory, args.since ?? 'HEAD~1', args.only),
+            );
             packages = graph.filter((item) => affected.has(item.name));
           }
           if (args.filter) {
@@ -456,15 +479,44 @@ const commands = {
           );
           targets = targets.filter((id) => prefixes.some((prefix) => id.startsWith(prefix)));
         }
-        if ((args.tag || args.group || args.task.includes('*')) && !targets.length)
+        if (
+          (args.tag || args.group || args.filter || args.affected || args.task.includes('*')) &&
+          !targets.length
+        )
           throw new Error('Selector matched no commands');
-        if (targets.length > 1) {
-          if (rawArgs.some((value) => value === '--param' || value.startsWith('--param=')))
-            throw new Error('Parameters cannot be shared across a multi-command selector');
-          let failed = false;
+        const multiple = targets.length > 1;
+        if (multiple && (args.preset || args.param || args['secret-env'] || rawArgs.includes('--')))
+          throw new Error('Parameters cannot be shared across a multi-command selector');
+        const selectedTask = targets[0] ?? args.task;
+        const values = multiple
+          ? {}
+          : {
+              ...(args.preset ? await m.preset(selectedTask, args.preset) : {}),
+              ...parameters(m, selectedTask, rawArgs),
+            };
+        // Finish all previews before confirmation, service startup or task dispatch.
+        if (args['dry-run'] || args.dry !== undefined) {
+          const previews = [];
+          for (const id of multiple ? targets : [selectedTask]) {
+            const plan = describePlan(m.plan(id, values));
+            previews.push({ plan, cache: await m.why(id, values) });
+          }
+          console.log(
+            args.json || args.dry === 'json'
+              ? JSON.stringify(
+                  { formatVersion: 1, ...(multiple ? { previews } : previews[0]) },
+                  null,
+                  2,
+                )
+              : previews.map(({ plan }) => formatPlan(plan)).join('\n\n'),
+          );
+          return;
+        }
+        if (multiple) {
+          if (args.D) throw new Error('Background execution requires a single target');
+          const results = [];
           for (const id of targets) {
-            const plan = m.plan(id);
-            await confirmPlan(plan, args.yes);
+            await confirmPlan(m.plan(id), args.yes);
             const result = await m.run(
               id,
               {},
@@ -473,22 +525,18 @@ const commands = {
                 approved: true,
                 stdin: 'inherit',
                 onEvent: (event) => {
-                  if (event.chunk && args.output !== 'quiet')
+                  if (event.chunk && args.output !== 'quiet' && !args.json)
                     process.stdout.write(`[${event.id}] ${event.chunk}`);
                 },
               },
             );
-            failed ||= result.state === 'failed';
+            results.push({ id, result });
           }
-          process.exitCode = failed ? 1 : 0;
+          if (args.json) console.log(JSON.stringify({ formatVersion: 1, results }));
+          process.exitCode = results.some(({ result }) => exitCode(result) !== 0) ? 1 : 0;
           return;
         }
-        const selectedTask = targets[0] ?? args.task;
-        const values = {
-            ...(args.preset ? await m.preset(selectedTask, args.preset) : {}),
-            ...parameters(m, selectedTask, rawArgs),
-          },
-          controller = new AbortController();
+        const controller = new AbortController();
         if (args.D) {
           await confirmPlan(m.plan(selectedTask, values), args.yes);
           const result = await (await supervisor(m, args)).run(selectedTask, values);
@@ -502,19 +550,6 @@ const commands = {
         }
         const passthroughAt = rawArgs.indexOf('--');
         const passthrough = passthroughAt < 0 ? [] : rawArgs.slice(passthroughAt + 1);
-        if (args['dry-run'] || args.dry) {
-          const plan = describePlan(m.plan(selectedTask, values));
-          console.log(
-            args.json || args.dry === 'json'
-              ? JSON.stringify(
-                  { formatVersion: 1, plan, cache: await m.why(selectedTask, values) },
-                  null,
-                  2,
-                )
-              : formatPlan(plan),
-          );
-          return;
-        }
         const executionPlan = m.plan(selectedTask, values);
         await confirmPlan(executionPlan, args.yes);
         const failureEvents: RunEvent[] = [];
@@ -571,11 +606,9 @@ const commands = {
           }
           process.exitCode =
             interrupted === 'SIGTERM' ? 143 : interrupted ? 130 : serviceFailed ? 1 : exitCode(r);
-          if (args['explain-failure'] && r.state === 'failed')
-            console.log(
-              JSON.stringify({
-                formatVersion: 1,
-                failure: {
+          const failure =
+            args['explain-failure'] && r.state === 'failed'
+              ? {
                   step: selectedTask,
                   exitCode: r.exitCode,
                   signal: r.signal,
@@ -588,13 +621,13 @@ const commands = {
                       ? redactSecrets(event.chunk, executionPlan).slice(-4000)
                       : undefined,
                   })),
-                },
-              }),
-            );
+                }
+              : undefined;
+          if (failure && !args.json) console.log(JSON.stringify({ formatVersion: 1, failure }));
           if (args.json)
             console.log(
               JSON.stringify(
-                { formatVersion: 1, id: selectedTask, result: r, serviceFailed },
+                { formatVersion: 1, id: selectedTask, result: r, serviceFailed, failure },
                 null,
                 2,
               ),
@@ -804,7 +837,7 @@ const commands = {
       await session(args, async (m) => {
         let query = args.query ?? '';
         if (!query && process.stdin.isTTY && process.stdout.isTTY) {
-          const prompt = createInterface({ input: process.stdin, output: process.stdout });
+          const prompt = createInterface({ input: process.stdin, output: process.stderr });
           try {
             query = await prompt.question('Search command: ');
           } finally {
@@ -1063,28 +1096,36 @@ const commands = {
     },
     async run({ args }) {
       await session(args, async (m) => {
+        const limit = Number(args.lines);
+        if (!Number.isSafeInteger(limit) || limit < 1)
+          throw new Error('--lines must be a positive integer');
+        let after: number | undefined;
+        const since = args.since
+          ? /^\d+$/.test(args.since)
+            ? Date.now() - Number(args.since)
+            : Date.parse(args.since)
+          : 0;
+        if (!Number.isFinite(since)) throw new Error('Invalid --since timestamp');
         const client = await supervisor(m, args);
-        let seen = 0;
         for (;;) {
-          const events = await client.request<RunEvent[]>({
+          const events = await client.request<(RunEvent & { sequence: number })[]>({
             action: 'logs',
             owner: args.service,
-            limit: Number(args.lines),
+            limit,
+            after,
           });
-          const since = args.since
-            ? /^\d+$/.test(args.since)
-              ? Date.now() - Number(args.since)
-              : Date.parse(args.since)
-            : 0;
-          for (const event of events.slice(seen).filter((event) => event.time >= since))
+          for (const event of events.filter((event) => event.time >= since))
             process.stdout.write(
               args.json
                 ? `${JSON.stringify(event)}\n`
                 : `${new Date(event.time).toISOString()} [${event.id}] ${event.chunk ?? ''}`,
             );
-          seen = events.length;
           if (!args.follow) break;
-          await delay(250);
+          const last = events.at(-1);
+          if (last && !Number.isSafeInteger(last.sequence))
+            throw new Error('Restart the supervisor to enable log cursors');
+          after = last?.sequence ?? after ?? 0;
+          if (events.length < limit) await delay(250);
         }
       });
     },
@@ -1297,6 +1338,7 @@ const commands = {
       process.env.NO_COLOR = '1';
       await session(args, async (m) => {
         const errors: string[] = [];
+        const plan = m.plan(args.target);
         const result = await m.run(
           args.target,
           {},
@@ -1305,11 +1347,15 @@ const commands = {
             stdin: 'ignore',
             onEvent: (event) => {
               if (event.type === 'stderr' && event.chunk) {
-                errors.push(event.chunk);
+                const chunk = redactSecrets(event.chunk, plan);
+                errors.push(chunk);
                 process.stderr.write(
-                  `::error title=${event.id}::${event.chunk.replaceAll(/\r?\n/g, '%0A')}\n`,
+                  `::error title=${event.id}::${chunk.replaceAll(/\r?\n/g, '%0A')}\n`,
                 );
-              } else if (event.chunk) process.stdout.write(event.chunk);
+              } else if (event.chunk)
+                (args.json ? process.stderr : process.stdout).write(
+                  redactSecrets(event.chunk, plan),
+                );
             },
           },
         );
@@ -1336,16 +1382,22 @@ const commands = {
         type: 'string',
         description: 'node, python, rust, go, monorepo, or compose-stack',
       },
+      interactive: { type: 'boolean', description: 'Select which discovered commands to save' },
       agent: { type: 'boolean', description: 'Also create an AGENTS.md guide' },
       json: { type: 'boolean', description: 'JSON output' },
     },
     async run({ args }) {
+      if (args.template && args.interactive) throw new Error('Choose --template or --interactive');
       const file = args.template
         ? await initTemplate(
             args.template as 'node' | 'python' | 'rust' | 'go' | 'monorepo' | 'compose-stack',
             args.config,
           )
-        : await initConfig(args.config);
+        : await initConfig(
+            args.config,
+            process.cwd(),
+            args.interactive ? chooseCommands : undefined,
+          );
       const agentFile = resolve(file, '..', 'AGENTS.md');
       if (args.agent)
         await writeFile(
@@ -1414,6 +1466,7 @@ const commands = {
       'log-limit': { type: 'string', default: '200', description: 'Maximum retained log lines' },
     },
     async run({ args }) {
+      const { runMcpServer } = await import('@yaroslavlky/mink-mcp');
       await runMcpServer({
         cwd: typeof args.cwd === 'string' ? args.cwd : undefined,
         configFile: typeof args.config === 'string' ? args.config : undefined,
@@ -1465,25 +1518,7 @@ const commands = {
           command: { type: 'positional', required: true, description: 'CLI command' },
         },
         run({ args }) {
-          const properties: Record<string, unknown> = { formatVersion: { const: 1 } };
-          if (args.command === 'list') properties.commands = { type: 'array' };
-          else if (args.command === 'run') properties.result = { type: 'object' };
-          else if (args.command === 'plan') properties.plan = { type: 'object' };
-          else if (args.command === 'check') properties.valid = { type: 'boolean' };
-          else properties.data = {};
-          console.log(
-            JSON.stringify(
-              {
-                $schema: 'https://json-schema.org/draft/2020-12/schema',
-                type: 'object',
-                required: ['formatVersion'],
-                properties,
-                additionalProperties: true,
-              },
-              null,
-              2,
-            ),
-          );
+          console.log(JSON.stringify(outputSchema(args.command), null, 2));
         },
       }),
     },
@@ -1562,4 +1597,19 @@ const main = defineCommand({
   subCommands: { ...commands, ui },
   default: 'ui',
 });
-await runMain(main);
+const rawArgs = process.argv.slice(2);
+const flags = rawArgs.slice(0, rawArgs.includes('--') ? rawArgs.indexOf('--') : rawArgs.length);
+if (flags.includes('--json') && !flags.includes('--help') && !flags.includes('-h')) {
+  try {
+    await runCommand(main, { rawArgs });
+  } catch (error) {
+    // Keep diagnostic output separate from result documents and JSONL streams.
+    const message = error instanceof Error ? error.message : String(error);
+    const code =
+      error instanceof Error && 'code' in error && typeof error.code === 'string'
+        ? error.code
+        : 'MINK_ERROR';
+    console.error(JSON.stringify({ formatVersion: 1, error: { code, message } }));
+    process.exitCode = 1;
+  }
+} else await runMain(main);

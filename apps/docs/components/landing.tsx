@@ -149,7 +149,7 @@ const capabilityGroups = [
   {
     title: 'Portable and private',
     description:
-      'Node 24+ on Windows, Linux, and macOS, with npm packages and standalone-binary manifests. No account, hosted control plane, or anonymous telemetry; network activity is always explicit.',
+      'Node 24+ on Windows, Linux, and macOS, with npm packages and experimental portable archives. No account, hosted control plane, or anonymous telemetry; network activity is always explicit.',
   },
 ] as const;
 

@@ -112,7 +112,7 @@ export class CacheStore {
     }
     return this.list();
   }
-  private async status(plan: ExecutionPlan): Promise<CacheStatus> {
+  async status(plan: ExecutionPlan): Promise<CacheStatus> {
     const entry = plan.entry;
     if (!entry || entry.run?.mode === 'service')
       return { enabled: false, reason: 'services are not cached' };

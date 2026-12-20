@@ -1,8 +1,9 @@
+import { EventLog, type EventQuery } from './event-log.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { chmod, mkdir, unlink } from 'node:fs/promises';
 import { createConnection, createServer, type Server, type Socket } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
-import type { Mink, ParameterValue, RunEvent, RunResult } from '../index.js';
+import type { Mink, ParameterValue, RunResult } from '../index.js';
 import type { ExecutionPlan } from '../commands/plan.js';
 import { redactSecrets } from './log.js';
 import { stateRoot } from '../storage.js';
@@ -13,7 +14,7 @@ export type SupervisorRequest =
   | { id: string; action: 'stop'; instance?: string; all?: boolean; force?: boolean }
   | { id: string; action: 'scale'; service: string; count: number }
   | { id: string; action: 'disable'; service: string; disabled: boolean }
-  | { id: string; action: 'logs' | 'events'; owner?: string; limit?: number };
+  | ({ id: string } & EventQuery);
 
 type SupervisorCommand = SupervisorRequest extends infer Request
   ? Request extends SupervisorRequest
@@ -37,7 +38,7 @@ export function supervisorEndpoint(configFile: string, directory?: string): stri
 
 export class SupervisorServer {
   private server?: Server;
-  private readonly events: RunEvent[] = [];
+  private readonly events = new EventLog();
   private readonly plans = new Map<string, ExecutionPlan>();
   private unsubscribe?: () => void;
   private readonly schedules: Array<ReturnType<typeof setInterval>> = [];
@@ -60,7 +61,6 @@ export class SupervisorServer {
         ...event,
         ...(event.chunk && plan ? { chunk: redactSecrets(event.chunk, plan) } : {}),
       });
-      if (this.events.length > 5000) this.events.splice(0, this.events.length - 5000);
     });
     this.server = createServer((socket) => this.accept(socket));
     await new Promise<void>((resolve, reject) => {
@@ -153,14 +153,7 @@ export class SupervisorServer {
         else this.disabled.delete(request.service);
         value = { service: request.service, disabled: request.disabled };
       } else if (request.action === 'logs' || request.action === 'events') {
-        const limit = Math.min(10000, Math.max(1, request.limit ?? 200));
-        value = this.events
-          .filter((event) => !request.owner || event.id === request.owner)
-          .filter(
-            (event) =>
-              request.action === 'events' || event.type === 'stdout' || event.type === 'stderr',
-          )
-          .slice(-limit);
+        value = this.events.read(request);
       }
       return { id: request.id, ok: true, value };
     } catch (error) {

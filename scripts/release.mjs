@@ -1,3 +1,4 @@
+import { verifyInstall } from './verify-install.mjs';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { resolve, join } from 'node:path';
@@ -124,6 +125,7 @@ async function publish() {
     }
     published.push({ name: artifact.name, version: artifact.version });
   }
+  await verifyInstall(published);
   await writeFile(
     join(destination, 'result.json'),
     JSON.stringify({ version: artifacts[0].version, packages: published }, null, 2) + '\n',
@@ -136,6 +138,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
     else if (process.argv[2] === 'pack') console.log(JSON.stringify(await packPackages(), null, 2));
     else if (process.argv[2] === 'check') {
       const packages = await manifests();
+      const { fixed } = JSON.parse(await readFile(join(root, '.changeset/config.json'), 'utf8'));
+      assert.deepEqual(
+        fixed.map((group) => group.toSorted()),
+        [packages.map((pkg) => pkg.name).toSorted()],
+        'Changesets must version every runtime package together',
+      );
       assert.ok(packages.every((pkg) => !pkg.private && pkg.publishConfig?.access === 'public'));
       assert.equal(new Set(packages.map((pkg) => pkg.version)).size, 1);
       console.log('Release package metadata is valid.');

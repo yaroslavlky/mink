@@ -1,5 +1,8 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
-import { readFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { generateCi, writeJunit } from '../packages/core/src/index.js';
 import { directory } from './helpers.js';
@@ -33,13 +36,34 @@ it('writes escaped JUnit without overwriting an existing report', async () => {
   ).rejects.toMatchObject({ code: 'EEXIST' });
 });
 
-it('ships SEA, Homebrew, Scoop, winget and VS Code manifests', async () => {
-  for (const file of [
-    'packaging/sea-config.json',
-    'packaging/homebrew/mink.rb',
-    'packaging/scoop/mink.json',
-    'packaging/winget/Yaroslavlky.Mink.yaml',
-    'packages/vscode/package.json',
-  ])
-    expect((await readFile(file, 'utf8')).length).toBeGreaterThan(40);
+it('renders versioned install manifests from all five archive digests', async () => {
+  const dir = await directory();
+  const render = () =>
+    promisify(execFile)(process.execPath, ['scripts/portable-manifests.mjs', dir]);
+  await expect(render()).rejects.toThrow(/ENOENT/);
+  const { version } = JSON.parse(await readFile('packages/cli/package.json', 'utf8'));
+  const files = ['darwin-arm64', 'darwin-x64', 'linux-arm64', 'linux-x64', 'windows-x64'].map(
+    (id) => `mink-${id}.${id.startsWith('windows') ? 'zip' : 'tar.gz'}`,
+  );
+  for (const file of files) await writeFile(join(dir, file), file);
+  await render();
+  const formula = await readFile(join(dir, 'mink.rb'), 'utf8');
+  const scoop = JSON.parse(await readFile(join(dir, 'mink.json'), 'utf8'));
+  const winget = await readFile(join(dir, 'Yaroslavlky.Mink.yaml'), 'utf8');
+  const sums = await readFile(join(dir, 'SHA256SUMS'), 'utf8');
+  expect(scoop.version).toBe(version);
+  for (const file of files) {
+    const digest = createHash('sha256').update(file).digest('hex');
+    expect(sums).toContain(`${digest}  ${file}\n`);
+    const url = `https://github.com/yaroslavlky/mink/releases/download/v${version}/${file}`;
+    for (const manifest of file.endsWith('.zip') ? [winget, JSON.stringify(scoop)] : [formula]) {
+      expect(manifest).toContain(url);
+      expect(manifest).toContain(digest);
+    }
+  }
+});
+
+it('can resolve the built VS Code extension entry point', async () => {
+  const { main } = JSON.parse(await readFile('packages/vscode/package.json', 'utf8'));
+  expect(await readFile(join('packages/vscode', main), 'utf8')).toContain('activate');
 });

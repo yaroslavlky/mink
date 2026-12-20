@@ -1,3 +1,4 @@
+import { Ajv2020 } from 'ajv/dist/2020.js';
 import { spawn } from 'node:child_process';
 import { writeFile, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
@@ -158,4 +159,76 @@ it('reports a fast service failure and disposes services when a workflow fails',
   const dir = await fixture();
   expect((await start(dir, ['run', 'fast']).done).code).toBe(1);
   expect((await start(dir, ['run', 'workflow']).done).code).toBe(1);
+});
+
+it('previews selectors and detached runs without dispatching tasks or restoring cached files', async () => {
+  const dir = await directory();
+  const task = command('require("fs").writeFileSync("out","executed")', {
+    tags: ['safe'],
+    sources: ['input'],
+    outputs: ['out'],
+  });
+  await writeFile(join(dir, 'input'), 'test');
+  await writeFile(
+    join(dir, 'mink.yml'),
+    JSON.stringify({ version: 1, commands: { first: task, final: task } }),
+  );
+  expect((await start(dir, ['run', 'first']).done).code).toBe(0);
+  await writeFile(join(dir, 'out'), 'local changes');
+  for (const flags of [
+    ['f*', '--dry-run', '--json'],
+    ['*', '--tag', 'safe', '--dry', 'json'],
+    ['first', '-D', '--dry-run', '--json'],
+  ]) {
+    const r = await start(dir, ['run', ...flags]).done;
+    expect(r.code, r.stderr).toBe(0);
+    const preview = JSON.parse(r.stdout);
+    if (flags[0] === 'first') expect(preview.plan.id).toBe('first');
+    else expect(preview.previews).toHaveLength(2);
+    expect(await readFile(join(dir, 'out'), 'utf8')).toBe('local changes');
+  }
+});
+
+it.each([
+  ['list'],
+  ['check'],
+  ['doctor'],
+  ['plan', 'greet'],
+  ['run', 'greet'],
+  ['run', 'greet', '--dry-run'],
+  ['run', 'fail', '--explain-failure'],
+  ['run', 'f*', '--dry-run'],
+  ['ci', 'run', 'greet'],
+])('validates %s JSON against the published schema', async (...args: string[]) => {
+  const dir = await fixture();
+  const [schema, actual] = await Promise.all([
+    start(dir, ['schema', 'output', args[0]]).done,
+    start(dir, [...args, '--json']).done,
+  ]);
+  expect(schema.code, schema.stderr).toBe(0);
+  expect(actual.code, actual.stderr).toBe(args.includes('fail') ? 7 : 0);
+  const validate = new Ajv2020().compile(JSON.parse(schema.stdout));
+  const ok = validate(JSON.parse(actual.stdout));
+  expect(ok, JSON.stringify(validate.errors)).toBe(true);
+  if (args[0] === 'ci') expect(actual.stderr).toContain('team:1');
+});
+
+it('never runs an explicit task excluded by a workspace filter', async () => {
+  const dir = await fixture();
+  await writeFile(join(dir, 'package.json'), JSON.stringify({ name: 'root' }));
+  const result = await start(dir, ['run', 'greet', '--filter', 'absent']).done;
+  expect(result.code).toBe(1);
+  expect(result.stdout).not.toContain('team:1');
+  expect(result.stderr).toContain('Selector matched no commands');
+});
+
+it('reports JSON preflight failures on stderr without printing help or a stack trace', async () => {
+  const dir = await fixture();
+  const result = await start(dir, ['run', 'unknown', '--json']).done;
+  expect(result.code).toBe(1);
+  expect(result.stdout).toBe('');
+  expect(JSON.parse(result.stderr)).toMatchObject({
+    formatVersion: 1,
+    error: { code: 'MINK_ERROR', message: expect.stringMatching(/unknown command/i) },
+  });
 });

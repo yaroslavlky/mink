@@ -18,7 +18,9 @@
     "LICENSE"
   ],
   "dependencies": {
-    "@yaroslavlky/mink-core": "workspace:*"
+    "@yaroslavlky/mink-core": "workspace:*",
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "zod": "^4.1.12"
   },
   "devDependencies": {
     "tsup": "^8.5.1"

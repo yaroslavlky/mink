@@ -4,13 +4,14 @@ title: Architecture
 
 # Put execution policy in one place
 
-Mink is a pnpm workspace with three runtime packages and one documentation app.
+Mink is a pnpm workspace with four runtime packages and one documentation app.
 
 | Package                  | Owns                                                                                             | Does not depend on         |
 | ------------------------ | ------------------------------------------------------------------------------------------------ | -------------------------- |
 | `@yaroslavlky/mink-core` | Discovery, schema/semantic validation, resolution, planning, execution, process ownership, state | React, Ink, citty          |
 | `@yaroslavlky/mink-tui`  | Ink screens, keyboard input, bounded output buffer, explicit clipboard/browser actions           | CLI argument parsing       |
-| `mink`                   | citty commands, typed CLI values, signal lifetime, stdout/stderr and exit codes                  | Screen internals           |
+| `@yaroslavlky/mink-mcp`  | MCP stdio, tools, resources, prompts and session limits                                          | Ink and citty              |
+| `@yaroslavlky/mink`      | citty commands, typed CLI values, signal lifetime, stdout/stderr and exit codes                  | Screen internals           |
 | `@mink/docs`             | Nextra/Next static documentation and Pagefind search                                             | Runtime process management |
 
 ## From configuration to execution

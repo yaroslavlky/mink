@@ -3,6 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 import { glob } from 'tinyglobby';
 import { Ajv } from 'ajv';
 import { load } from 'js-yaml';
+import { LineCounter, parseDocument, isNode } from 'yaml';
 import schema from '../../schema/mink.schema.json' with { type: 'json' };
 import type { MinkConfiguration } from '../types/schema.js';
 import { validateReferences } from './validate.js';
@@ -25,11 +26,28 @@ export function validateConfig(value: unknown): asserts value is MinkConfigurati
   validateConfigShape(value);
   validateReferences(value);
 }
-function validateConfigShape(value: unknown): asserts value is MinkConfiguration {
-  if (!validateShape(value))
-    throw new Error(
-      `Invalid Mink configuration: ${validateShape.errors?.map((e) => `${e.instancePath || '/'} ${e.message}`).join('; ')}`,
-    );
+function validateConfigShape(
+  value: unknown,
+  source?: { file: string; text: string },
+): asserts value is MinkConfiguration {
+  if (validateShape(value)) return;
+  const lines = new LineCounter();
+  // Locate errors only on invalid input. Keep js-yaml as the configuration parser.
+  const doc = source && parseDocument(source.text, { lineCounter: lines });
+  const messages = validateShape.errors?.map((error) => {
+    const path = error.instancePath
+      .split('/')
+      .slice(1)
+      .map((part) => part.replaceAll('~1', '/').replaceAll('~0', '~'));
+    if (error.keyword === 'additionalProperties') path.push(error.params.additionalProperty);
+    const node = doc?.getIn(path, true);
+    const location = isNode(node) && node.range ? lines.linePos(node.range[0]) : undefined;
+    const prefix = source
+      ? `${source.file}${location ? `:${location.line}:${location.col}` : ''} `
+      : '';
+    return `${prefix}/${path.join('/')} ${error.message}`;
+  });
+  throw new Error(`Invalid Mink configuration: ${messages?.join('; ')}`);
 }
 export async function loadConfig(
   file?: string,
@@ -75,8 +93,9 @@ async function loadComposed(file: string, stack: Set<string>): Promise<MinkConfi
   if (stack.has(absolute))
     throw new Error(`Configuration include cycle: ${[...stack, absolute].join(' -> ')}`);
   const next = new Set(stack).add(absolute);
-  const parsed: unknown = load(await readFile(absolute, 'utf8'));
-  validateConfigShape(parsed);
+  const text = await readFile(absolute, 'utf8');
+  const parsed: unknown = load(text, { filename: absolute });
+  validateConfigShape(parsed, { file: absolute, text });
   const combined: MinkConfiguration = { version: 1, commands: {} };
   for (const include of parsed.includes ?? []) {
     const specification = typeof include === 'string' ? { path: include } : include;

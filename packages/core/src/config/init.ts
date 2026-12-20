@@ -4,13 +4,24 @@ import { dirname, resolve } from 'node:path';
 import { dump } from 'js-yaml';
 import { discover } from './discover.js';
 import { validateConfig } from './load.js';
-export async function initConfig(file = 'mink.yml', cwd = process.cwd()): Promise<string> {
+export async function initConfig(
+  file = 'mink.yml',
+  cwd = process.cwd(),
+  select?: (ids: string[]) => Promise<string[]>,
+): Promise<string> {
   const target = resolve(cwd, file),
     directory = dirname(target);
   await mkdir(directory, { recursive: true });
-  const config = { version: 1, commands: await discover(directory) };
+  const commands = await discover(directory);
+  if (select) {
+    const ids = await select(Object.keys(commands));
+    if (!ids.length || ids.some((id) => !Object.hasOwn(commands, id)))
+      throw new Error('Choose at least one valid command');
+    const keep = new Set(ids);
+    for (const id of Object.keys(commands)) if (!keep.has(id)) delete commands[id];
+  }
+  const config = { version: 1, commands };
   validateConfig(config);
-  await mkdir(directory, { recursive: true });
   const temporary = target + '.' + randomUUID() + '.tmp';
   try {
     await writeFile(temporary, dump(config, { noRefs: true, lineWidth: 100 }), {

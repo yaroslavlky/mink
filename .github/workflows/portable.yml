@@ -1,0 +1,55 @@
+name: Portable archives
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/portable.yml'
+      - 'packaging/**'
+      - 'scripts/portable*.mjs'
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-15-intel, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:packages
+      - run: node scripts/portable.mjs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portable-${{ matrix.os }}
+          path: work/portable/
+          if-no-files-found: error
+          compression-level: 0
+  manifests:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: portable-*
+          merge-multiple: true
+          path: work/portable
+      - run: node scripts/portable-manifests.mjs
+      - run: cd work/portable && sha256sum --check SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portable-release
+          path: work/portable/
+          if-no-files-found: error
+          compression-level: 0

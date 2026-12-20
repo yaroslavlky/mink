@@ -5,7 +5,7 @@ title: Quick start
 # Run your first command
 
 Use Windows, Linux or macOS with Node.js 24+. Windows requires Windows PowerShell.
-After the first npm registry release, install the CLI globally:
+Install the CLI globally:
 
 ```sh
 npm i -g @yaroslavlky/mink
@@ -16,7 +16,7 @@ mink doctor
 mink
 ```
 
-Before the first publication, or to develop Mink, use pnpm 11.28.0 from a checkout:
+To develop Mink, use pnpm 11.28.0 from a checkout:
 
 ```sh
 corepack enable
@@ -26,7 +26,7 @@ pnpm build:packages
 node packages/cli/dist/index.js --help
 ```
 
-The three runtime packages are built in dependency order: core, TUI, then CLI. No registry release is required.
+Build core first, then TUI and MCP, followed by the CLI. No registry release is required.
 
 ## Try the demo
 
@@ -48,7 +48,7 @@ node /absolute/path/to/mink/packages/cli/dist/index.js init
 node /absolute/path/to/mink/packages/cli/dist/index.js
 ```
 
-`init` writes a configuration from discovered scripts and refuses to replace an existing file. Discovery remains enabled on subsequent runs; YAML entries with the same ID override discovered entries.
+`init` writes a configuration from discovered scripts and refuses to replace an existing file. Use `mink init --interactive` to choose the entries to save by number. Discovery remains enabled on subsequent runs; YAML entries with the same ID override discovered entries.
 
 ## Add intent
 
